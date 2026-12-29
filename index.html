@@ -26,7 +26,7 @@ button,.b{font:inherit;color:inherit;background:none;border:1px solid var(--line
 .r button{padding:0;font-size:.95rem}
 #bird{width:100%;margin:6px 0 10px}#be{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0}#be [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 select{font:inherit;color:inherit;width:100%;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff}
-#bt{height:26vh}
+#bt{height:24vh}#bm{margin:0 0 10px;font-weight:600;word-break:keep-all}#bm:empty{display:none}
 .yes{color:var(--on);font-weight:700;border-color:var(--on)}.no{color:var(--sub)}
 form.add,.tools{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 input{font:inherit;color:inherit;width:100%;min-height:44px;padding:8px 12px;border:1px solid #c5c9d2;border-radius:10px;background:#fff}
@@ -61,7 +61,7 @@ textarea{font:inherit;width:100%;height:45vh;margin-top:12px;padding:10px;border
 <dialog id="one" aria-labelledby="ot">
 <h2 id="ot"></h2>
 <a class="b x" id="go" target="_blank" rel="noopener noreferrer"></a>
-<button type="button" class="pri" id="auto">버드에게 40쪽까지 맡기기</button>
+<button type="button" class="pri" id="auto">버드에게 보내기</button>
 <div id="pg"></div>
 <div class="two"><select id="far" aria-label="11쪽부터 40쪽"><option value="">11~40쪽</option></select><button type="button" id="n40">40쪽까지 없음</button></div>
 <input id="memo" maxlength="300" aria-label="메모" placeholder="메모">
@@ -71,7 +71,8 @@ textarea{font:inherit;width:100%;height:45vh;margin-top:12px;padding:10px;border
 <dialog id="bd" aria-labelledby="bh">
 <h2 id="bh"></h2>
 <div id="be" role="group" aria-label="검색엔진"></div>
-<button type="button" class="pri" id="bc">버드에게 보낼 글 복사</button>
+<button type="button" class="pri" id="bc">버드에게 보내기</button>
+<p id="bm" role="status"></p>
 <textarea id="bt" style="margin-top:0" aria-label="버드의 답" placeholder="버드의 답 붙여 넣기"></textarea>
 <button type="button" class="x" id="bi">결과 넣기</button>
 <button type="button" class="x" id="bx">닫기</button>
@@ -108,7 +109,7 @@ function draw(){
   const all=REG.flatMap(words);
   $('sum').replaceChildren(...Object.keys(ENG).map(e=>{const l=all.map(w=>of(w,e)[0]).filter(Boolean),d=el('div');d.append(el('span',e),el('b',l.filter(r=>r.status==='발견').length+' / '+l.length),el('span','나옴 / 점검'));return d}));
   $('reg').replaceChildren(...REG.map(g=>{const b=el('button',g);b.type='button';b.setAttribute('aria-pressed',g===reg);b.onclick=()=>{reg=g;draw()};return b}));
-  $('bird').textContent=reg+' 검색어 버드에게 맡기기';
+  $('bird').textContent=reg+' 검색어 버드에게 보내기';
   $('list').replaceChildren(...words(reg).map(w=>{const d=el('div',null,'r');d.append(el('span',w));for(const e in ENG){const r=of(w,e)[0],b=el('button',r?label(r):'점검',r?(r.status==='발견'?'yes':'no'):'');b.type='button';b.setAttribute('aria-label',w+' '+e+' '+b.textContent);b.onclick=()=>open1(w,e);d.append(b)}return d}));
 }
 async function put(w,e,g,page,range,memo,url,st){
@@ -127,7 +128,7 @@ for(let i=1;i<=10;i++){const b=el('button',i+'쪽');b.type='button';b.onclick=()
 for(let i=11;i<=40;i++)$('far').append(new Option(i+'쪽',i));
 $('far').onchange=()=>{const n=+$('far').value;if(n)mark(n,n+'쪽')};
 $('n40').onclick=()=>mark(0,'40쪽까지');
-$('auto').onclick=()=>{const c=cur;$('one').close();bird([c.w],[c.e])};
+$('auto').onclick=()=>{const c=cur;$('one').close();bird([c.w],[c.e]);send()};
 let bg='',bw=[],bs=new Set;
 const OWN={네이버:'thegyp.net 홈페이지, 네이버 블로그 the__gyp, 여수 웅천 더집 플레이스',다음:'thegyp.net 홈페이지. 위쪽 사이트 칸도 볼 것',구글:'thegyp.net 홈페이지'};
 const ask=()=>{const E=Object.keys(ENG).filter(e=>bs.has(e));return`${E.join(', ')}에서 아래 검색어를 하나씩 검색해서 '더집'이 몇 쪽에 나오는지 찾아줘.
@@ -142,11 +143,19 @@ ${E.map(e=>'- '+e+': '+OWN[e]).join('\n')}
 
 ${bw.join('\n')}`};
 const chips=()=>$('be').replaceChildren(...Object.keys(ENG).map(e=>{const b=el('button',e);b.type='button';b.setAttribute('aria-pressed',bs.has(e));b.onclick=()=>{if(bs.has(e)){if(bs.size>1)bs.delete(e)}else bs.add(e);chips()};return b}));
-const bird=(w,e)=>{bg=reg;bw=w;bs=new Set(e);$('bh').textContent=w.length>1?bg+' 검색어 '+w.length+'개':w[0];$('bt').value='';chips();$('bd').showModal()};
+const bird=(w,e)=>{bg=reg;bw=w;bs=new Set(e);$('bh').textContent=w.length>1?bg+' 검색어 '+w.length+'개':w[0];$('bt').value='';$('bm').textContent='';chips();$('bd').showModal()};
 $('bird').onclick=()=>bird(words(reg),['네이버']);
 $('bx').onclick=()=>$('bd').close();
-$('bc').onclick=async()=>{const x=ask();try{await navigator.clipboard.writeText(x);$('bc').textContent='복사했습니다';setTimeout(()=>$('bc').textContent='버드에게 보낼 글 복사',2500)}catch{$('txt').value=x;$('txtd').showModal();$('txt').select()}};
-$('bi').onclick=async()=>{const m=new Map(words(bg).map(w=>[key(w),w]));let n=0;
+const send=async()=>{
+  const x=ask();let ok=true;
+  try{await navigator.clipboard.writeText(x)}catch{ok=false}
+  $('bm').textContent=ok?'글을 복사했습니다. 버드 대화창에 붙여 넣고 보내세요.':'';
+  if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({text:x});return}catch(e){if(e.name==='AbortError')return}}
+  if(!ok){$('txt').value=x;$('txtd').showModal();$('txt').select()}
+};
+$('bc').onclick=send;
+$('bi').onclick=async()=>{if(!$('bt').value.trim())try{$('bt').value=await navigator.clipboard.readText()}catch{}
+  const m=new Map(words(bg).map(w=>[key(w),w]));let n=0;
   for(const l of $('bt').value.split('\n')){const p=l.split(/[|\t]/).map(x=>x.trim()).filter(Boolean);if(p.length<2)continue;
     const w=m.get(key(p[0].replace(/^[\s\-*•]*(\d+[.)]\s*)?/,'').replace(/[*`]/g,'')));if(!w)continue;const e=Object.keys(ENG).find(e=>p.slice(1).some(y=>y.replace(/[*\s]/g,'')===e))||(bs.size===1?[...bs][0]:'');if(!e)continue;const x=p.slice(1).join(' '),d=/(\d+)\s*(쪽|페이지)/.exec(x),k=d?+d[1]:0;
     let a;if(/멈춤|못|미확인|까지만/.test(x))a=[0,x.slice(0,60),'미확인'];else if(/없|미발견/.test(x))a=[0,k?k+'쪽까지':'40쪽까지'];else if(k>0&&k<=100)a=[k,k+'쪽'];else continue;
