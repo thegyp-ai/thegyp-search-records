@@ -23,7 +23,7 @@ button,.b{font:inherit;color:inherit;background:none;border:1px solid var(--line
 .r{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,58px);gap:5px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
 .r>span{overflow-wrap:anywhere;word-break:keep-all;line-height:1.35}
 .h{color:var(--sub);font-size:.9rem;padding:4px 0}.h span+span{text-align:center}
-.r button{padding:0;font-size:.95rem}
+.r button{padding:0;font-size:.95rem}.hot{display:block;color:var(--on);font-weight:700;font-size:.85rem}
 #bird{width:100%;margin:6px 0 10px}#be{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0}#be [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 select{font:inherit;color:inherit;width:100%;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff}
 #bt{height:24vh}#bm{margin:0 0 10px;font-weight:600;word-break:keep-all}#bm:empty{display:none}
@@ -101,7 +101,10 @@ const regOf=r=>REG.includes(r.region)?r.region:REG.find(g=>r.keyword.startsWith(
 const newer=(a,b)=>b.date.localeCompare(a.date)||(b.at||0)-(a.at||0);
 const of=(w,e)=>recs.filter(r=>key(r.keyword)===key(w)&&r.engine===e).sort(newer);
 const label=r=>r.status==='발견'?(r.page?r.page+'쪽':'나옴'):r.status==='미확인'?'미확인':'없음';
-const words=g=>{const s=new Map;[...WORDS[g],...mine().filter(x=>x.g===g).map(x=>x.w),...recs.filter(r=>regOf(r)===g).map(r=>r.keyword)].forEach(w=>s.has(key(w))||s.set(key(w),w));return[...s.values()]};
+// 이 달에 평소보다 많이 찾는 말인지 (데이터랩·구글 계절 분석 2026-12-29)
+const HOT={여수:[3,4,5],광양:[3,4,5],남해:[3,4,5],순천:[6,7,8],고흥:[12,1,2]};
+const hot=(w,g,m=new Date().getMonth()+1)=>/싱크대|주방/.test(w)?m<3:/도배|장판/.test(w)?m===2||m===3||(g==='여수'&&m>3&&m<6):/샷시|창호|필름|욕실|화장실/.test(w)?false:(HOT[g]||[]).includes(m);
+const words=g=>{const s=new Map;[...WORDS[g],...mine().filter(x=>x.g===g).map(x=>x.w),...recs.filter(r=>regOf(r)===g).map(r=>r.keyword)].forEach(w=>s.has(key(w))||s.set(key(w),w));const v=[...s.values()];return[...v.filter(w=>hot(w,g)),...v.filter(w=>!hot(w,g))]};
 const tx=(mode,f)=>new Promise((ok,no)=>{const t=db.transaction('records',mode),q=f(t.objectStore('records'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)});
 const load=async()=>{recs=await tx('readonly',s=>s.getAll());draw()};
 const run=async(f,ok)=>{try{await tx('readwrite',f);await load();if(ok)say(ok);return true}catch{say('저장하지 못했습니다. 다시 눌러 주세요.');return false}};
@@ -110,7 +113,7 @@ function draw(){
   $('sum').replaceChildren(...Object.keys(ENG).map(e=>{const l=all.map(w=>of(w,e)[0]).filter(Boolean),d=el('div');d.append(el('span',e),el('b',l.filter(r=>r.status==='발견').length+' / '+l.length),el('span','나옴 / 점검'));return d}));
   $('reg').replaceChildren(...REG.map(g=>{const b=el('button',g);b.type='button';b.setAttribute('aria-pressed',g===reg);b.onclick=()=>{reg=g;draw()};return b}));
   $('bird').textContent=reg+' 검색어 버드에게 보내기';
-  $('list').replaceChildren(...words(reg).map(w=>{const d=el('div',null,'r');d.append(el('span',w));for(const e in ENG){const r=of(w,e)[0],b=el('button',r?label(r):'점검',r?(r.status==='발견'?'yes':'no'):'');b.type='button';b.setAttribute('aria-label',w+' '+e+' '+b.textContent);b.onclick=()=>open1(w,e);d.append(b)}return d}));
+  $('list').replaceChildren(...words(reg).map(w=>{const d=el('div',null,'r');const t=el('span',w);if(hot(w,reg))t.append(el('small','지금 많이 찾음','hot'));d.append(t);for(const e in ENG){const r=of(w,e)[0],b=el('button',r?label(r):'점검',r?(r.status==='발견'?'yes':'no'):'');b.type='button';b.setAttribute('aria-label',w+' '+e+' '+b.textContent);b.onclick=()=>open1(w,e);d.append(b)}return d}));
 }
 async function put(w,e,g,page,range,memo,url,st){
   const d=today(),old=recs.find(r=>key(r.keyword)===key(w)&&r.engine===e&&r.date===d&&r.at);
