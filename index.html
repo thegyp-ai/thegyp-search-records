@@ -1,1 +1,149 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>더집 검색 기록</title><style>:root{font-family:system-ui,sans-serif;color:#18243b;background:#f4f6fa}*{box-sizing:border-box}body{margin:0}main{max-width:1050px;margin:auto;padding:20px 15px 60px}h1{font-size:1.6rem;margin:.2em 0}h2{font-size:1.16rem}.sub{color:#51617a}.notice,.panel,.card,.stat{background:white;border:1px solid #dce3ed;border-radius:14px;padding:16px;margin:12px 0}.notice{background:#eef5ff;line-height:1.55}.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.stat{margin:0}.stat strong{display:block;font-size:1.8rem;color:#275ddd}.toolbar,.actions{display:flex;gap:8px;flex-wrap:wrap}button,.btn{border:0;border-radius:9px;background:#275ddd;color:#fff;padding:11px 14px;font:inherit;cursor:pointer}button.secondary,.btn{background:#e9eef8;color:#213454}button.danger{background:#fff0f0;color:#a6212f}input,select,textarea{width:100%;padding:10px;border:1px solid #bfcbdc;border-radius:8px;font:inherit;background:#fff}label{display:block;margin:10px 0;font-weight:600}label input,label textarea,label select{margin-top:5px;font-weight:400}textarea{min-height:72px;resize:vertical}.grid{display:grid;gap:0 12px}.card h3{margin:0 0 8px}.tag{display:inline-block;background:#eef3fe;color:#2657b5;border-radius:99px;padding:4px 9px;font-size:.85rem}.detail{white-space:pre-wrap;overflow-wrap:anywhere;color:#415069;line-height:1.5}.detail b{color:#1b2940}.card a{overflow-wrap:anywhere;color:#1856b4}.empty{color:#68778a}.msg{color:#a52331;white-space:pre-wrap}.sr{position:absolute;left:-10000px}@media(min-width:650px){.stats{grid-template-columns:repeat(4,1fr)}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.full{grid-column:1/-1}}</style></head><body><main><header><h1>더집 검색 노출 기록</h1><p class="sub">확인한 범위와 미확인 범위를 구분해 기록합니다.</p></header><div class="notice">기록은 이 브라우저의 IndexedDB에만 저장되며 다른 기기와 자동 동기화되지 않습니다. 브라우저 데이터 삭제 시 사라질 수 있으니 JSON으로 백업하세요. 이 정적 웹앱에는 서버 데이터베이스와 자동 검색 기능이 없습니다. 검색량이나 인기순위를 제공하지 않습니다.</div><section aria-label="대시보드"><div class="stats"><div class="stat">저장된 기록<strong id="total">0</strong></div><div class="stat">범위 내 미발견<strong id="notfound">0</strong></div><div class="stat">발견<strong id="found">0</strong></div><div class="stat">미확인<strong id="unknown">0</strong></div></div><p class="sub">기록 단위의 상태 건수입니다. 미확인 범위가 있는 기록도 별도로 아래에 표시됩니다.</p></section><section class="panel"><h2>기록 검색 및 백업</h2><label for="search">검색어·검색엔진·지역·확인일·범위·상태·출처 URL 검색</label><input id="search" type="search" placeholder="예: 여수, 다음, 2026-12-29"><div class="toolbar" style="margin-top:12px"><button id="add" type="button">기록 추가</button><button id="export" type="button" class="secondary">JSON 내보내기</button><label class="btn" for="import">JSON 가져오기<input class="sr" id="import" type="file" accept="application/json,.json"></label></div><p id="message" class="msg" role="status"></p></section><section class="panel" id="editor" hidden><h2 id="formTitle">기록 추가</h2><form id="form"><div class="grid"><label>검색어 <input name="keyword" required maxlength="500"></label><label>검색엔진 <input name="engine" required maxlength="200"></label><label>지역 <input name="region" maxlength="200"></label><label>확인일 <input name="date" type="date" required></label><label class="full">확인범위 <textarea name="checked" required maxlength="3000"></textarea></label><label class="full">미확인 범위 <textarea name="unchecked" maxlength="3000"></textarea></label><label>상태 <select name="status"><option value="확인 범위 내 미발견">확인 범위 내 미발견</option><option value="발견">발견</option><option value="미확인">미확인</option></select></label><label>출처 URL (http 또는 https) <input name="url" type="url" maxlength="4000"></label></div><div class="toolbar"><button type="submit">저장</button><button type="button" id="cancel" class="secondary">취소</button></div></form></section><section><h2>기록 목록</h2><div id="list"></div></section></main><script>'use strict';const $=s=>document.querySelector(s);const fields=['keyword','engine','region','date','checked','unchecked','status','url'];const statuses=['확인 범위 내 미발견','발견','미확인'];let db,records=[],editing=null;const initial=['여수','순천'].map(region=>({id:'seed-'+region,keyword:region+' 인테리어 업체',engine:'다음',region,date:'2026-12-29',checked:'다음 통합검색 첫 화면 및 통합웹 2~31쪽. 21~31쪽은 최근 확인, 앞 범위는 이전 조사.',unchecked:'통합웹 32~40쪽: 31쪽 다음 버튼 비활성화로 미확인',status:'확인 범위 내 미발견',url:'https://search.daum.net/search?w=fusion&nil_search=btn&DA=PGD&p=31&q='+encodeURIComponent(region+' 인테리어 업체')}));function say(s){$('#message').textContent=s}function validUrl(s){if(!s)return true;try{return ['http:','https:'].includes(new URL(s).protocol)}catch(e){return false}}function normalize(r){if(!r||typeof r!=='object'||Array.isArray(r))throw Error('기록 형식이 올바르지 않습니다.');let o={};for(const k of fields){if(typeof r[k]!=='string')throw Error('기록의 '+k+' 항목이 올바르지 않습니다.');o[k]=r[k].trim();if(o[k].length>4000)throw Error('항목이 너무 깁니다.')}if(!o.keyword||!o.engine||!o.checked||!/^\d{4}-\d{2}-\d{2}$/.test(o.date)||!statuses.includes(o.status)||!validUrl(o.url))throw Error('필수 항목, 날짜, 상태 또는 URL을 확인하세요.');o.id=typeof r.id==='string'&&r.id.length<200?r.id:crypto.randomUUID();return o}function init(){let q=indexedDB.open('thejib-search-records',1);q.onupgradeneeded=()=>{let d=q.result;let s=d.createObjectStore('records',{keyPath:'id'});initial.forEach(x=>s.add(x))};q.onsuccess=()=>{db=q.result;refresh()};q.onerror=()=>say('브라우저 저장소를 열지 못했습니다. 저장소 설정을 확인해 주세요.')}function tx(mode,fn,after){let t=db.transaction('records',mode),s=t.objectStore('records');try{fn(s)}catch(e){t.abort();say(e.message);return}t.oncomplete=()=>{refresh();if(after)after()};t.onerror=()=>say('저장 작업을 완료하지 못했습니다.')}function refresh(){let t=db.transaction('records','readonly'),q=t.objectStore('records').getAll();q.onsuccess=()=>{records=q.result;render()};q.onerror=()=>say('기록을 불러오지 못했습니다.')}function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}function row(parent,label,value){let p=el('p',undefined,'detail');p.append(el('b',label+': '),document.createTextNode(value||'없음'));parent.append(p)}function render(){let counts=statuses.map(x=>records.filter(r=>r.status===x).length);$('#total').textContent=records.length;$('#notfound').textContent=counts[0];$('#found').textContent=counts[1];$('#unknown').textContent=counts[2];let query=$('#search').value.trim().toLocaleLowerCase();let shown=records.filter(r=>fields.some(k=>String(r[k]||'').toLocaleLowerCase().includes(query))).sort((a,b)=>b.date.localeCompare(a.date));let list=$('#list');list.replaceChildren();if(!shown.length){list.append(el('p','검색 결과가 없습니다.','empty'));return}for(const r of shown){let c=el('article',undefined,'card');c.append(el('h3',r.keyword),el('span',r.status,'tag'));row(c,'검색엔진',r.engine);row(c,'지역',r.region);row(c,'확인일',r.date);row(c,'확인범위',r.checked);row(c,'미확인 범위',r.unchecked);let p=el('p',undefined,'detail');p.append(el('b','출처 URL: '));if(r.url&&validUrl(r.url)){let a=el('a',r.url);a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';p.append(a)}else p.append(document.createTextNode(r.url||'없음'));c.append(p);let actions=el('div',undefined,'actions'),edit=el('button','수정','secondary'),del=el('button','삭제','danger');edit.type=del.type='button';edit.onclick=()=>openForm(r);del.onclick=()=>{if(confirm('이 기록을 삭제할까요?'))tx('readwrite',s=>s.delete(r.id),()=>say('기록을 삭제했습니다.'))};actions.append(edit,del);c.append(actions);list.append(c)}}function openForm(r){editing=r?r.id:null;$('#form').reset();if(r)for(const k of fields)$('#form').elements[k].value=r[k]||'';$('#formTitle').textContent=r?'기록 수정':'기록 추가';$('#editor').hidden=false;$('#editor').scrollIntoView({behavior:'smooth'});$('#form').elements.keyword.focus()}$('#add').onclick=()=>openForm(null);$('#cancel').onclick=()=>{$('#editor').hidden=true};$('#search').oninput=render;$('#form').onsubmit=e=>{e.preventDefault();let raw={id:editing||crypto.randomUUID()};for(const k of fields)raw[k]=e.target.elements[k].value;try{let r=normalize(raw);tx('readwrite',s=>s.put(r),()=>{$('#editor').hidden=true;say('기록을 저장했습니다.')})}catch(err){say(err.message)}};$('#export').onclick=()=>{let blob=new Blob([JSON.stringify({version:1,records},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='thejib-records.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};$('#import').onchange=async e=>{let file=e.target.files[0];if(!file)return;try{if(file.size>5000000)throw Error('파일 크기는 5MB 이하여야 합니다.');let data=JSON.parse(await file.text());let arr=Array.isArray(data)?data:data.records;if(!Array.isArray(arr)||arr.length>10000)throw Error('가져올 기록 목록이 올바르지 않습니다.');let items=arr.map(normalize);if(!confirm(items.length+'개 기록을 가져옵니다. 같은 ID의 기존 기록은 덮어씁니다. 계속할까요?'))return;tx('readwrite',s=>items.forEach(x=>s.put(x)),()=>say(items.length+'개 기록을 가져왔습니다.'))}catch(err){say('가져오기 실패: '+err.message)}finally{e.target.value=''}};init();</script></body></html>
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>더집 검색 관리</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#16181d;--sub:#5d6470;--line:#e3e5ea;--on:#1d2bd8;--bg:#fff}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:18px 16px 40px}
+h1{font-size:1.4rem;margin:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+button,.b{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.pri{background:var(--on);border-color:var(--on);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid #9aa3ff;outline-offset:1px}
+#sum{display:grid;grid-template-columns:repeat(3,1fr);margin:14px 0;border:1px solid var(--line);border-radius:12px}
+#sum div{padding:10px 6px;text-align:center}#sum div+div{border-left:1px solid var(--line)}
+#sum b{display:block;font-size:1.35rem;line-height:1.3}#sum span{color:var(--sub);font-size:.9rem}
+#reg{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:1}
+#reg button{padding:4px 0}#reg [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.r{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,58px);gap:5px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
+.r>span{overflow-wrap:anywhere;word-break:keep-all;line-height:1.35}
+.h{color:var(--sub);font-size:.9rem;padding:4px 0}.h span+span{text-align:center}
+.r button{padding:0;font-size:.95rem}
+.yes{color:var(--on);font-weight:700;border-color:var(--on)}.no{color:var(--sub)}
+form.add,.tools{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+input{font:inherit;color:inherit;width:100%;min-height:44px;padding:8px 12px;border:1px solid #c5c9d2;border-radius:10px;background:#fff}
+form.add input{flex:1;width:auto;min-width:0}.tools>*{flex:1}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
+dialog{border:0;border-radius:16px;padding:18px;width:min(460px,calc(100vw - 24px));max-height:90vh;color:inherit}
+dialog::backdrop{background:#0007}
+dialog h2{margin:0;font-size:1.2rem;overflow-wrap:anywhere}
+dialog .pri{width:100%;margin:14px 0}
+#pg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}#pg button{padding:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 12px}
+.old{border-top:1px solid var(--line);margin-top:12px}
+.old div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.old small{display:block;color:var(--sub);font-size:.9rem}
+.x{width:100%;margin-top:12px}
+textarea{font:inherit;width:100%;height:45vh;margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px}
+#say{min-height:24px;margin:10px 0 0;color:var(--on)}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><h1>더집 검색 관리</h1><button type="button" id="copy">결과 복사</button></div>
+<div id="sum"></div>
+<div id="reg" role="group" aria-label="지역"></div>
+<div class="r h"><span>검색어</span><span>네이버</span><span>다음</span><span>구글</span></div>
+<div id="list"></div>
+<form class="add" id="add"><input id="word" maxlength="60" aria-label="더할 검색어" placeholder="검색어 더하기"><button>더하기</button></form>
+<div class="tools"><button type="button" id="save">백업</button><label class="b">되살리기<input type="file" id="load" accept="application/json,.json"></label></div>
+<p id="say" role="status"></p>
+</main>
+<dialog id="one" aria-labelledby="ot">
+<h2 id="ot"></h2>
+<a class="b pri" id="go" target="_blank" rel="noopener noreferrer"></a>
+<div id="pg"></div>
+<div class="two"><button type="button" id="n1">첫 쪽에 없음</button><button type="button" id="n10">10쪽까지 없음</button></div>
+<input id="memo" maxlength="300" aria-label="메모" placeholder="메모">
+<div class="old" id="old"></div>
+<button type="button" class="x" id="shut">닫기</button>
+</dialog>
+<dialog id="txtd" aria-label="결과"><textarea id="txt" readonly></textarea><button type="button" class="x" id="tx">닫기</button></dialog>
+<script>
+'use strict';
+const WORDS={
+여수:['여수 인테리어','여수 인테리어 업체 추천','여수 인테리어 필름','여수 인테리어 비용','여수 아파트 리모델링','여수 샷시 교체비용','여수 싱크대 교체 비용','여수 도배 장판','여수 죽림더프라우드 인테리어','여수 웅천지웰 인테리어'],
+순천:['순천 인테리어','순천 인테리어 업체 추천','순천 인테리어 필름','순천 인테리어 비용','순천 아파트 인테리어','순천 리모델링 업체','순천 화장실 리모델링','순천 샷시 가격','순천 싱크대 교체 금액','순천 도배 장판 비용'],
+광양:['광양 인테리어','광양 인테리어 필름','광양 인테리어 업체','광양 인테리어 비용','광양 아파트 리모델링','광양 우림필유 리모델링','광양 샷시 교체','광양 싱크대 교체','광양 싱크대 공장','광양 도배 장판'],
+고흥:['고흥 인테리어','고흥 인테리어 업체','고흥 리모델링','고흥 인테리어 필름','고흥 도배 장판','고흥 샷시','고흥 싱크대','고흥 집수리','고흥 주택 리모델링','고흥 창호'],
+하동:['하동 인테리어','하동 인테리어 업체','하동 리모델링','하동 주택 리모델링','하동 집수리','하동 샷시','하동 싱크대 교체','하동 싱크대 수리','하동 도배 장판','하동 욕실 리모델링'],
+남해:['남해 인테리어','남해 인테리어 업체','남해 인테리어 필름','남해 리모델링','남해 구옥 리모델링','남해 욕실 리모델링','남해 주방 인테리어','남해 싱크대 리폼','남해 도배 장판','남해 집수리']};
+const ENG={네이버:'https://search.naver.com/search.naver?query=',다음:'https://search.daum.net/search?w=tot&q=',구글:'https://www.google.com/search?q='};
+// 버드가 전에 확인해 둔 네이버 기록 (확인한 날을 모르는 것)
+const PAST=[['여수','여수 아파트인테리어',8],['광양','광양 인테리어',8],['남해','남해 욕실 리모델링',9],['남해','남해 주방 인테리어',7],['순천','순천더홈인테리어',2]];
+const STAT=['발견','확인 범위 내 미발견','미확인'],REG=Object.keys(WORDS);
+const $=i=>document.getElementById(i),key=s=>s.replace(/\s+/g,'').toLowerCase();
+let db,recs=[],reg=REG[0],cur=null;
+const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const today=()=>{const d=new Date;return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const say=m=>{$('say').textContent=m};
+const mine=()=>{try{const a=JSON.parse(localStorage.getItem('words')||'[]');return Array.isArray(a)?a.filter(x=>x&&typeof x.w==='string'&&REG.includes(x.g)):[]}catch{return[]}};
+const regOf=r=>REG.includes(r.region)?r.region:REG.find(g=>r.keyword.startsWith(g))||REG[0];
+const newer=(a,b)=>b.date.localeCompare(a.date)||(b.at||0)-(a.at||0);
+const of=(w,e)=>recs.filter(r=>key(r.keyword)===key(w)&&r.engine===e).sort(newer);
+const label=r=>r.status==='발견'?(r.page?r.page+'쪽':'나옴'):r.status==='미확인'?'미확인':'없음';
+const words=g=>{const s=new Map;[...WORDS[g],...mine().filter(x=>x.g===g).map(x=>x.w),...recs.filter(r=>regOf(r)===g).map(r=>r.keyword)].forEach(w=>s.has(key(w))||s.set(key(w),w));return[...s.values()]};
+const tx=(mode,f)=>new Promise((ok,no)=>{const t=db.transaction('records',mode),q=f(t.objectStore('records'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)});
+const load=async()=>{recs=await tx('readonly',s=>s.getAll());draw()};
+const run=async(f,ok)=>{try{await tx('readwrite',f);await load();if(ok)say(ok);return true}catch{say('저장하지 못했습니다. 다시 눌러 주세요.');return false}};
+function draw(){
+  const all=REG.flatMap(words);
+  $('sum').replaceChildren(...Object.keys(ENG).map(e=>{const l=all.map(w=>of(w,e)[0]).filter(Boolean),d=el('div');d.append(el('span',e),el('b',l.filter(r=>r.status==='발견').length+' / '+l.length),el('span','나옴 / 점검'));return d}));
+  $('reg').replaceChildren(...REG.map(g=>{const b=el('button',g);b.type='button';b.setAttribute('aria-pressed',g===reg);b.onclick=()=>{reg=g;draw()};return b}));
+  $('list').replaceChildren(...words(reg).map(w=>{const d=el('div',null,'r');d.append(el('span',w));for(const e in ENG){const r=of(w,e)[0],b=el('button',r?label(r):'점검',r?(r.status==='발견'?'yes':'no'):'');b.type='button';b.setAttribute('aria-label',w+' '+e+' '+b.textContent);b.onclick=()=>open1(w,e);d.append(b)}return d}));
+}
+function past(){
+  const L=of(cur.w,cur.e);
+  $('old').hidden=!L.length;
+  $('old').replaceChildren(...L.map(r=>{const d=el('div'),s=el('span',(r.date||'날짜 모름')+'  '+label(r)),b=el('button','지우기');const m=[r.page?'':r.checked,r.unchecked&&'못 본 곳: '+r.unchecked,r.memo].filter(Boolean).join(' / ');if(m)s.append(el('small',m));b.type='button';b.onclick=async()=>{if(confirm('이 기록을 지울까요?')&&await run(x=>x.delete(r.id),'지웠습니다.'))past()};d.append(s,b);return d}));
+}
+function open1(w,e){cur={w,e};$('ot').textContent=w;$('go').textContent=e+'에서 찾기';$('go').href=ENG[e]+encodeURIComponent(w);$('memo').value='';past();$('one').showModal()}
+async function mark(page,range){
+  const {w,e}=cur,d=today(),old=recs.find(r=>key(r.keyword)===key(w)&&r.engine===e&&r.date===d&&r.at);
+  const r={id:old?old.id:crypto.randomUUID(),keyword:w,engine:e,region:reg,date:d,checked:range,unchecked:'',status:page?'발견':'확인 범위 내 미발견',url:ENG[e]+encodeURIComponent(w),memo:$('memo').value.trim(),at:Date.now()};
+  if(page)r.page=page;
+  if(await run(s=>s.put(r),w+' '+e+' '+label(r)))$('one').close();
+}
+for(let i=1;i<=10;i++){const b=el('button',i+'쪽');b.type='button';b.onclick=()=>mark(i,i+'쪽');$('pg').append(b)}
+$('n1').onclick=()=>mark(0,'첫 쪽');
+$('n10').onclick=()=>mark(0,'1~10쪽');
+$('shut').onclick=()=>$('one').close();
+$('tx').onclick=()=>$('txtd').close();
+$('add').onsubmit=e=>{e.preventDefault();const w=$('word').value.trim();if(!w)return;if(words(reg).some(x=>key(x)===key(w))){say('이미 있는 검색어입니다.');return}localStorage.setItem('words',JSON.stringify([...mine(),{g:reg,w}]));$('word').value='';draw();say(w+' 더했습니다.')};
+$('copy').onclick=async()=>{
+  const L=REG.flatMap(g=>words(g).flatMap(w=>Object.keys(ENG).map(e=>of(w,e)[0]).filter(Boolean).map(r=>[g,w,r.engine,label(r),r.date||'날짜 모름',r.checked,r.memo||''].join('\t'))));
+  if(!L.length){say('아직 기록이 없습니다.');return}
+  const x=['지역\t검색어\t검색엔진\t결과\t확인일\t본 곳\t메모',...L].join('\n');
+  try{await navigator.clipboard.writeText(x);say(L.length+'개 결과를 복사했습니다.')}catch{$('txt').value=x;$('txtd').showModal();$('txt').select()}
+};
+$('save').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({version:2,records:recs,words:mine()},null,1)],{type:'application/json'}));a.href=u;a.download='deojip-search-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+const check=r=>{
+  if(!r||typeof r!=='object')throw 0;
+  const o={};for(const k of['keyword','engine','region','date','checked','unchecked','status','url','memo'])o[k]=typeof r[k]==='string'?r[k].trim().slice(0,4000):'';
+  if(!o.keyword||!o.engine||!STAT.includes(o.status)||(o.date&&!/^\d{4}-\d{2}-\d{2}$/.test(o.date)))throw 0;
+  if(!/^https?:\/\//.test(o.url))o.url='';
+  if(Number.isInteger(r.page)&&r.page>0&&r.page<100)o.page=r.page;
+  if(Number.isFinite(r.at))o.at=r.at;
+  o.id=typeof r.id==='string'&&r.id&&r.id.length<200?r.id:crypto.randomUUID();
+  return o};
+$('load').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text()),L=(Array.isArray(d)?d:d.records).map(check);
+  if(Array.isArray(d.words)){const m=mine();d.words.forEach(x=>{if(x&&typeof x.w==='string'&&x.w.trim()&&REG.includes(x.g)&&!m.some(y=>y.g===x.g&&key(y.w)===key(x.w)))m.push({g:x.g,w:x.w.trim().slice(0,60)})});localStorage.setItem('words',JSON.stringify(m))}
+  await run(s=>{L.forEach(r=>s.put(r))},L.length+'개 기록을 되살렸습니다.')}catch{say('백업 파일이 아닙니다.')}e.target.value=''};
+// 처음 이름(thejib)으로 저장된 기록을 한 번 옮겨 온다
+const oldRecs=()=>new Promise(ok=>{const n='thejib-search-records',q=indexedDB.open(n);q.onerror=()=>ok([]);q.onsuccess=()=>{const d=q.result,end=l=>{d.close();if(!l)indexedDB.deleteDatabase(n);ok(l||[])};if(!d.objectStoreNames.contains('records'))return end();const g=d.transaction('records').objectStore('records').getAll();g.onsuccess=()=>end(g.result);g.onerror=()=>end([])}});
+const req=indexedDB.open('thegyp-search-records',1);
+req.onupgradeneeded=()=>{const s=req.result.createObjectStore('records',{keyPath:'id'});
+  ['여수','순천'].forEach(g=>s.add({id:'seed-'+g,keyword:g+' 인테리어 업체',engine:'다음',region:g,date:'2026-12-29',checked:'통합검색 첫 화면, 통합웹 2~31쪽',unchecked:'통합웹 32~40쪽',status:'확인 범위 내 미발견',url:ENG.다음+encodeURIComponent(g+' 인테리어 업체')}))};
+req.onerror=()=>say('저장한 기록을 열지 못했습니다.');
+req.onsuccess=async()=>{db=req.result;try{
+  if(!localStorage.getItem('moved')){const o=await oldRecs();if(o.length)await tx('readwrite',s=>{s.clear();o.forEach(r=>s.put(r))});localStorage.setItem('moved','1')}
+  if(!localStorage.getItem('past')){await tx('readwrite',s=>{PAST.forEach(([g,w,p],i)=>s.put({id:'past-'+i,keyword:w,engine:'네이버',region:g,date:'',checked:p+'쪽',unchecked:'',status:'발견',page:p,url:ENG.네이버+encodeURIComponent(w),memo:'버드가 전에 확인'}))});localStorage.setItem('past','1')}
+  await load()}catch{say('저장한 기록을 열지 못했습니다.')}};
+</script>
+</body>
+</html>
